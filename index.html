@@ -3,176 +3,80 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1220">
-<title>SMS • QR Scanner</title>
+<meta name="theme-color" content="#eaf6fc">
+<title>Scrap QR Scanner</title>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
-*{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#0b1220;color:#fff;font-family:Arial,Tahoma,sans-serif}
-body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px}
-.card{width:min(520px,100%);background:#111a2e;border:1px solid #263653;border-radius:20px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
-h1{font-size:22px;margin:0 0 6px}
-.sub{color:#aab7cf;font-size:14px;margin-bottom:16px}
-#reader{width:100%;overflow:hidden;border-radius:16px;background:#050914;min-height:280px}
-.status{margin-top:14px;padding:12px;border-radius:12px;background:#17233a;color:#dce6f8;font-size:14px;text-align:center}
-.result{display:none;margin-top:14px;padding:14px;border-radius:12px;background:#0f2f20;border:1px solid #1f6b45}
-.id{font-size:24px;font-weight:800;text-align:center;word-break:break-all;margin:7px 0}
-.btn{width:100%;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:700;cursor:pointer;margin-top:10px}
-.primary{background:#1677ff;color:#fff}
-.secondary{background:#263653;color:#fff}
-.help{margin-top:14px;color:#8fa0bc;font-size:12px;line-height:1.5;text-align:center}
+*{box-sizing:border-box}body{margin:0;background:#edf6fb;color:#29485b;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:18px}
+.wrap{max-width:520px;margin:0 auto}.panel{background:#fff;border:1px solid #d9eaf4;border-radius:22px;padding:22px;box-shadow:0 12px 35px #315d7514}
+h1{font-size:25px;text-align:center;margin:5px 0 8px}.sub{text-align:center;color:#70899a;font-size:14px;margin-bottom:20px}
+#reader{width:100%;min-height:260px;overflow:hidden;border-radius:16px;background:#f5f9fc}#reader video{border-radius:12px}
+.status{margin-top:16px;padding:13px;border-radius:12px;background:#f0f7fb;text-align:center;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.btn{width:100%;border:0;border-radius:13px;padding:14px;font-size:16px;font-weight:700;margin-top:12px;background:#5a9fc5;color:#fff}.btn.secondary{background:#e7f3fa;color:#356b8b}
+.note{font-size:12px;color:#8499a7;text-align:center;margin-top:15px;line-height:1.6}
 </style>
 </head>
-<body>
-<div class="card">
-  <h1>📷 SMS QR Scanner</h1>
-  <div class="sub">สแกน QR Code จาก Scrap Tag</div>
-
-  <div id="reader"></div>
-
-  <div id="status" class="status">กำลังเตรียมกล้อง...</div>
-
-  <div id="result" class="result">
-    <div style="text-align:center">สแกนสำเร็จ</div>
-    <div id="resultId" class="id"></div>
-    <button class="btn primary" onclick="sendAgain()">↩ ส่ง ID กลับระบบ</button>
-  </div>
-
-  <button class="btn secondary" onclick="closePage()">✕ ปิด</button>
-
-  <div class="help">
-    หากกล้องไม่เปิด ให้ตรวจสอบสิทธิ์ Camera ของ Safari/Chrome<br>
-    ระบบรับเฉพาะ QR ที่เป็น Scrap ID เช่น SCR-000001
-  </div>
-</div>
-
+<body><main class="wrap"><section class="panel">
+<h1>สแกน QR Code ของ Scrap</h1><div class="sub">รองรับ QR Scrap Tag ที่สร้างจากระบบ (JSON) และ Receive ID แบบ SCR-...</div>
+<div id="reader"></div><div class="status" id="status">กำลังเตรียมกล้อง กรุณาอนุญาต Camera</div>
+<button class="btn secondary" id="retry" type="button" hidden>ลองเปิดกล้องอีกครั้ง</button>
+<button class="btn" id="close" type="button">กลับหน้าระบบ</button>
+<div class="note">หน้านี้เปิดแยกจาก Google Apps Script ผ่าน HTTPS และอ่าน Receive ID จาก QR Tag โดยอัตโนมัติ</div>
+</section></main>
 <script>
-let scanner = null;
-let lastId = '';
-let busy = false;
-
-const $ = id => document.getElementById(id);
-
-function status(msg, ok=false){
-  $('status').textContent = msg;
-  $('status').style.background = ok ? '#0f2f20' : '#17233a';
-  $('status').style.color = ok ? '#b8f3d0' : '#dce6f8';
-}
-
-function validScrapId(v){
-  const s = String(v || '').trim();
-  return /^SCR[-_A-Z0-9]+$/i.test(s);
-}
-
-function getReturnUrl(){
-  const p = new URLSearchParams(location.search);
-  return p.get('return') || '';
-}
-
-function sendId(id){
-  const sid = String(id || '').trim();
-  if(!sid) return;
-
-  // Preferred: send directly to the page that opened this scanner.
-  if(window.opener && !window.opener.closed){
-    try{
-      window.opener.postMessage(
-        {type:'SMS_QR_SCAN', id:sid},
-        '*'
-      );
-      status('ส่ง ID กลับระบบแล้ว', true);
-      $('result').style.display='block';
-      $('resultId').textContent=sid;
-      stopScanner();
-      return;
-    }catch(e){}
+const params=new URLSearchParams(location.search);const returnUrl=params.get('return')||'';
+let scanner=null,done=false;
+const statusEl=document.getElementById('status');
+function setStatus(t){statusEl.textContent=t}
+function extractReceiveId(decoded){
+ const raw=String(decoded||'').trim();
+ if(!raw)return '';
+ // Current Scrap Tag QR stores JSON: {id, type, product, itemCode}.
+ try{
+  const obj=JSON.parse(raw);
+  if(obj&&typeof obj==='object'){
+   const id=String(obj.Receive_ID||obj.receiveId||obj.receive_id||obj.id||obj.scrapId||'').trim();
+   if(id)return id;
   }
-
-  // Fallback: navigate back to the supplied return URL.
-  const returnUrl = getReturnUrl();
-  if(returnUrl){
-    try{
-      const u = new URL(returnUrl);
-      u.searchParams.set('scan', sid);
-      location.href = u.toString();
-      return;
-    }catch(e){}
-  }
-
-  status('ไม่พบหน้าระบบปลายทาง กรุณาเปิด Scanner จากหน้า Create Regrind', false);
+ }catch(e){}
+ // Also accept a plain Receive ID or a URL/query string containing one.
+ try{
+  const u=new URL(raw);
+  const id=u.searchParams.get('Receive_ID')||u.searchParams.get('receiveId')||u.searchParams.get('id')||u.searchParams.get('scan');
+  if(id)return String(id).trim();
+ }catch(e){}
+ const match=raw.match(/SCR-[A-Za-z0-9_-]+/i);
+ return match?match[0].trim():'';
 }
-
-function handleScan(decodedText){
-  if(busy) return;
-  const sid = String(decodedText || '').trim();
-
-  if(!validScrapId(sid)){
-    status('QR นี้ไม่ใช่ Scrap ID ที่ระบบรองรับ', false);
-    return;
-  }
-
-  busy = true;
-  lastId = sid;
-  sendId(sid);
-
-  setTimeout(()=>{ busy=false; }, 1500);
+function sendResult(decoded){
+ if(done)return;
+ const id=extractReceiveId(decoded);
+ if(!id){setStatus('อ่าน QR ได้ แต่ไม่พบ Receive ID กรุณาใช้ Scrap Tag จากระบบ');return}
+ done=true;
+ setStatus('อ่าน Scrap ID สำเร็จ: '+id+' กำลังส่งกลับหน้าบันทึกการบด...');
+ const payload={type:'SMS_QR_SCAN',id,receiveId:id};
+ let sent=false;
+ try{if(window.opener&&!window.opener.closed){window.opener.postMessage(payload,'*');sent=true}}catch(e){}
+ if(sent){setTimeout(()=>window.close(),900);return}
+ if(returnUrl){
+  try{const u=new URL(returnUrl);u.searchParams.set('scan',id);location.replace(u.toString());return}catch(e){}
+ }
+ done=false;
+ setStatus('อ่าน QR สำเร็จ แต่ส่งกลับหน้าหลักไม่ได้ กรุณากลับไปหน้าบันทึกการบดแล้วลองใหม่');
 }
-
-function stopScanner(){
-  if(scanner){
-    scanner.stop().catch(()=>{}).finally(()=>{
-      try{ scanner.clear(); }catch(e){}
-    });
-  }
+async function start(){
+ document.getElementById('retry').hidden=true;
+ try{
+  if(typeof Html5Qrcode==='undefined')throw new Error('โหลดไลบรารีสแกน QR ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต');
+  scanner=new Html5Qrcode('reader');
+  await scanner.start({facingMode:'environment'},{fps:12,qrbox:{width:250,height:250},aspectRatio:1},async text=>{
+   setStatus('อ่าน QR สำเร็จ กำลังส่ง Receive ID กลับ...');
+   try{await scanner.stop()}catch(e){}try{scanner.clear()}catch(e){}sendResult(text);
+  },()=>{});
+  setStatus('พร้อมสแกนแล้ว · ใช้กล้องด้านหลัง');
+ }catch(e){setStatus('เปิดกล้องไม่ได้: '+(e.message||e)+' กรุณาอนุญาต Camera ในเบราว์เซอร์');document.getElementById('retry').hidden=false}
 }
-
-async function startScanner(){
-  if(typeof Html5Qrcode === 'undefined'){
-    status('โหลด QR Scanner ไม่สำเร็จ กรุณาเชื่อมต่อ Internet แล้วลองใหม่', false);
-    return;
-  }
-
-  try{
-    scanner = new Html5Qrcode('reader');
-
-    const config = {
-      fps: 10,
-      qrbox: (w,h) => {
-        const size = Math.min(280, Math.floor(Math.min(w,h)*0.72));
-        return {width:size,height:size};
-      },
-      aspectRatio: 1.0
-    };
-
-    await scanner.start(
-      {facingMode:'environment'},
-      config,
-      handleScan,
-      () => {}
-    );
-
-    status('พร้อมสแกน • หันกล้องไปที่ QR ของ Scrap Tag', true);
-  }catch(err){
-    console.error(err);
-    status('เปิดกล้องไม่ได้ • กรุณาอนุญาต Camera แล้วกด Reload', false);
-  }
-}
-
-function sendAgain(){
-  if(lastId) sendId(lastId);
-}
-
-function closePage(){
-  stopScanner();
-  try{ window.close(); }catch(e){}
-  setTimeout(()=>{
-    const returnUrl = getReturnUrl();
-    if(returnUrl) location.href = returnUrl;
-  },200);
-}
-
-window.addEventListener('load', startScanner);
-window.addEventListener('beforeunload', stopScanner);
-</script>
-</body>
-</html>
+document.getElementById('retry').addEventListener('click',start);
+document.getElementById('close').addEventListener('click',()=>{if(window.opener)window.close();else if(returnUrl)location.href=returnUrl;else history.back()});
+start();
+</script></body></html>
